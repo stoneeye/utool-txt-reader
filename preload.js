@@ -515,6 +515,7 @@ window.services = {
       lineHeight: 1.9,
       theme: 'sepia',
       winHeight: 560,
+      readerGuideShown: false,
       width: 720,
       fontFamily: 'default',
       textIndent: '2em'

@@ -270,6 +270,10 @@ input, textarea, select {
 }
 
 .reader-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -277,8 +281,8 @@ input, textarea, select {
   background: var(--panel);
   border-top: 1px solid var(--border);
   height: 48px;
-  flex-shrink: 0;
   z-index: 5;
+  box-shadow: 0 -2px 10px rgba(0, 0, 0, .06);
 }
 .reader-bottom .progress-label {
   font-size: 12px;
@@ -289,20 +293,34 @@ input, textarea, select {
 .reader-bottom input[type=range] { flex: 1; }
 .reader-bottom .spacer { flex: 1; }
 
-.reader-hint {
+/* 阅读区为绝对定位的控制栏提供定位上下文 */
+#view-reader { position: relative; }
+
+/* 首次阅读引导遮罩 */
+.guide-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, .55);
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 48px;
-  flex-shrink: 0;
-  font-size: 12px;
-  color: var(--text-2);
-  background: var(--panel);
-  border-top: 1px solid var(--border);
-  user-select: none;
-  text-align: center;
-  padding: 0 10px;
+  z-index: 60;
+  padding: 20px;
 }
+.guide-box {
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 14px;
+  padding: 24px 26px;
+  max-width: 340px;
+  width: 100%;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .3);
+  text-align: center;
+}
+.guide-title { font-size: 16px; font-weight: 700; margin-bottom: 14px; }
+.guide-line { font-size: 13px; color: var(--text-2); line-height: 1.9; }
+.guide-line b { color: var(--text); }
+.guide-box .btn { margin-top: 18px; }
 
 /* 阅读器背景色/文字色由 JS 根据主题动态设置（--reader-bg / --reader-color） */
 

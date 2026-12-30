@@ -257,6 +257,7 @@
     applySettings();
     renderChapter(state.currentIndex, restoreRatio != null ? restoreRatio : (book.lastScrollRatio || 0));
     renderToc();
+    maybeShowReaderGuide();
   }
 
   // 让阅读区获得焦点，保证方向键 / PageDown 等键盘滚动持续可用
@@ -267,7 +268,23 @@
   // 底部控制栏默认隐藏，点击阅读区中部才显示
   function setReaderBottomVisible(show) {
     $('reader-bottom').classList.toggle('hidden', !show);
-    $('reader-hint').classList.toggle('hidden', show);
+  }
+
+  // 首次进入书籍时显示一次遮罩引导，之后不再出现
+  function maybeShowReaderGuide() {
+    if (!state.settings.readerGuideShown) {
+      $('reader-guide').classList.remove('hidden');
+      const btn = $('btn-guide-ok');
+      if (btn) btn.focus();
+    }
+  }
+
+  function dismissReaderGuide() {
+    $('reader-guide').classList.add('hidden');
+    if (!state.settings.readerGuideShown) {
+      saveSettings({ readerGuideShown: true });
+    }
+    focusReader();
   }
 
   function renderChapterText(title, text) {
@@ -773,6 +790,9 @@
     $('drawer-settings-mask').addEventListener('click', closeSettings);
     $('btn-prev').addEventListener('click', function () { gotoChapter(state.currentIndex - 1); });
     $('btn-next').addEventListener('click', function () { gotoChapter(state.currentIndex + 1); });
+    $('reader-guide').addEventListener('click', function (e) {
+      if (e.target === $('reader-guide') || e.target.id === 'btn-guide-ok') dismissReaderGuide();
+    });
 
     const sc = $('reader-scroll');
     sc.addEventListener('scroll', function () {
@@ -794,6 +814,7 @@
 
     // 键盘
     document.addEventListener('keydown', function (e) {
+      if (!$('reader-guide').classList.contains('hidden')) return;
       if (state.currentBook && !$('view-reader').classList.contains('hidden')) {
         if (e.key === 'ArrowLeft') gotoChapter(state.currentIndex - 1);
         else if (e.key === 'ArrowRight') gotoChapter(state.currentIndex + 1);
