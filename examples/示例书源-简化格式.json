@@ -1,0 +1,30 @@
+{
+  "name": "示例书源（简化格式）",
+  "url": "https://www.example.com",
+  "header": "{\"User-Agent\": \"Mozilla/5.0\"}",
+  "search": {
+    "url": "https://www.example.com/search?keyword={{key}}",
+    "list": "div.book-list > ul > li",
+    "name": "h4 a",
+    "author": "span.author",
+    "link": "h4 a@href",
+    "cover": "img@src",
+    "intro": "p.intro"
+  },
+  "detail": {
+    "name": "div.book-info h1",
+    "author": "div.book-info .author",
+    "cover": "div.cover img@src",
+    "intro": "div.intro"
+  },
+  "toc": {
+    "url": "",
+    "list": "div#list dl dd",
+    "name": "a",
+    "link": "a@href"
+  },
+  "content": {
+    "content": "div#content",
+    "next": "a.next-page@href"
+  }
+}

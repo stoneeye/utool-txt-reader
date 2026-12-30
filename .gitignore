@@ -1,0 +1,18 @@
+# 依赖
+node_modules/
+
+# 系统 / 编辑器
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.suo
+*.user
+
+# 日志与临时文件
+*.log
+npm-debug.log*
+tmp/
+temp/
+dist/

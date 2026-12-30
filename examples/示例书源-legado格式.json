@@ -1,0 +1,36 @@
+{
+  "bookSourceUrl": "https://www.example.com",
+  "bookSourceName": "示例书源（请修改为真实站点）",
+  "bookSourceGroup": "示例",
+  "bookSourceType": 0,
+  "header": "{\"User-Agent\": \"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36\"}",
+  "ruleSearch": {
+    "url": "https://www.example.com/search?keyword={{key}}&page={{page}}",
+    "bookList": "div.book-list > ul > li",
+    "name": "h4 a",
+    "author": "span.author",
+    "kind": "span.kind",
+    "lastChapter": "span.last",
+    "intro": "p.intro",
+    "coverUrl": "img@src",
+    "bookUrl": "h4 a@href"
+  },
+  "ruleBookInfo": {
+    "name": "div.book-info h1",
+    "author": "div.book-info .author##作者：(.*)",
+    "coverUrl": "div.cover img@src",
+    "intro": "div.intro"
+  },
+  "ruleToc": {
+    "url": "",
+    "chapterList": "div#list dl dd",
+    "chapterName": "a",
+    "chapterUrl": "a@href",
+    "nextTocUrl": "a.next@href"
+  },
+  "ruleContent": {
+    "url": "",
+    "content": "div#content",
+    "nextContentUrl": "a.next-page@href"
+  }
+}

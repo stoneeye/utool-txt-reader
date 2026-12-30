@@ -1,0 +1,28 @@
+{
+  "main": "index.html",
+  "logo": "logo.png",
+  "preload": "preload.js",
+  "pluginSetting": {
+    "height": 520,
+    "width": 960
+  },
+  "features": [
+    {
+      "code": "reader",
+      "description": "阅读本地 TXT 小说与在线书源",
+      "cmds": ["txt阅读", "阅读器", "小说阅读", "read"]
+    },
+    {
+      "code": "import-txt",
+      "description": "导入本地 TXT 文件阅读",
+      "cmds": [
+        {
+          "type": "files",
+          "label": "用 TXT 阅读器打开",
+          "fileType": "file",
+          "extensions": ["txt"]
+        }
+      ]
+    }
+  ]
+}
