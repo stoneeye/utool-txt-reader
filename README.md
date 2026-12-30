@@ -203,3 +203,35 @@ utool-txt-reader/
 
 **Q：本地 TXT 打开是乱码？**
 插件会自动识别常见编码；若仍乱码，说明文件编码非常规，请用记事本「另存为 UTF-8」后再导入。
+
+---
+
+## 九、打包发布（上传 uTools 插件市场）
+
+uTools 打包时**不允许目录内存在 `.git` 文件夹**，所以不要直接打包整个仓库目录。请只打包「运行所需文件」。
+
+项目已提供干净的 `dist/` 输出目录，由下面命令生成：
+
+```bash
+node tools/build-dist.js
+```
+
+`dist/` 内只包含：
+
+```
+dist/
+├─ plugin.json
+├─ logo.png
+├─ preload.js
+├─ index.html
+├─ css/style.css
+└─ js/{engine.js, app.js}
+```
+
+发布步骤：
+
+1. 在项目根目录执行 `node tools/build-dist.js`（或使用已有的 `dist/`）。
+2. 打开 uTools 开发者工具 → 插件应用 → **打包 / 发布**，选择 **`dist`** 目录。
+3. 按提示填写插件信息并提交审核，即可上传到 uTools 插件市场。
+
+> 若坚持在仓库根目录打包，需先把 `.git` 移出目录；推荐始终打包 `dist/`。
