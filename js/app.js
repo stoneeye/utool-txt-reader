@@ -252,6 +252,7 @@
       state.currentToc = r.ok ? r.toc : [];
     }
     state.currentIndex = (index != null) ? index : (book.lastChapterIndex || 0);
+    setReaderBottomVisible(false);
     showView('reader');
     applySettings();
     renderChapter(state.currentIndex, restoreRatio != null ? restoreRatio : (book.lastScrollRatio || 0));
@@ -261,6 +262,12 @@
   // 让阅读区获得焦点，保证方向键 / PageDown 等键盘滚动持续可用
   function focusReader() {
     try { $('reader-scroll').focus({ preventScroll: true }); } catch (e) {}
+  }
+
+  // 底部控制栏默认隐藏，点击阅读区中部才显示
+  function setReaderBottomVisible(show) {
+    $('reader-bottom').classList.toggle('hidden', !show);
+    $('reader-hint').classList.toggle('hidden', show);
   }
 
   function renderChapterText(title, text) {
@@ -777,6 +784,12 @@
     $('reader-slider').addEventListener('input', function () {
       const max = sc.scrollHeight - sc.clientHeight;
       sc.scrollTop = (Number($('reader-slider').value) / 100) * max;
+    });
+    // 点击阅读区中部切换底部控制栏
+    sc.addEventListener('click', function (e) {
+      if (e.target.closest('button, a, input, select, textarea')) return;
+      setReaderBottomVisible($('reader-bottom').classList.contains('hidden'));
+      focusReader();
     });
 
     // 键盘
