@@ -12,8 +12,10 @@ const { URL } = require('node:url');
 
 /* ============================= 通用工具 ============================= */
 
+let dataDirCache = null;
 function dataDir() {
-  return utools.getPluginLocalDataPath();
+  if (!dataDirCache) dataDirCache = utools.getPluginLocalDataPath();
+  return dataDirCache;
 }
 
 function bookDir(id) {
@@ -220,9 +222,9 @@ function cacheText(bookId) {
   const chapters = JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8')).chapters;
   const v = { text, chapters };
   textCache.set(bookId, v);
-  if (textCache.size > 4) {
+  if (textCache.size > 1) {
     const k = textCache.keys().next().value;
-    textCache.delete(k);
+    if (k !== bookId) textCache.delete(k);
   }
   return v;
 }
@@ -324,7 +326,8 @@ utools.onPluginOut((isKill) => {
   try {
     window.dispatchEvent(new CustomEvent('utools-out', { detail: isKill }));
   } catch (e) { /* ignore */ }
-  if (isKill) textCache.clear();
+  // 插件隐藏/退出时释放整本书文本缓存，避免后台长期占用内存
+  textCache.clear();
 });
 
 window.services = {
@@ -361,6 +364,11 @@ window.services = {
   /* ---------- 本地书 ---------- */
   importLocalBook(filePath) {
     try {
+      // 同一个文件不重复导入，避免重复拷贝文件与数据库膨胀
+      const exist = utools.db.allDocs('book/').find(
+        (b) => b && !b._deleted && b.type === 'local' && b.filePath === filePath
+      );
+      if (exist) return { ok: true, existing: true, book: applyProgress(exist) };
       const buf = fs.readFileSync(filePath);
       const { enc, text } = decodeBuffer(buf);
       const parsed = parseChapters(text);
@@ -426,6 +434,20 @@ window.services = {
   /* ---------- 在线书 ---------- */
   saveOnlineBook(meta) {
     try {
+      // 同一书源同一本书不重复创建
+      if (meta && meta.bookUrl) {
+        const exist = utools.db.allDocs('book/').find(
+          (b) => b && !b._deleted && b.type === 'online' &&
+            b.sourceId === meta.sourceId && b.bookUrl === meta.bookUrl
+        );
+        if (exist) {
+          Object.assign(exist, meta);
+          if (typeof exist.intro === 'string' && exist.intro.length > 1000) exist.intro = exist.intro.slice(0, 1000);
+          exist.updatedAt = Date.now();
+          dbPut(exist);
+          return { ok: true, existing: true, book: applyProgress(exist) };
+        }
+      }
       const id = idgen('book');
       const doc = Object.assign({
         _id: id,
@@ -444,6 +466,8 @@ window.services = {
         createdAt: Date.now(),
         updatedAt: Date.now()
       }, meta);
+      // 防止错误规则把整页正文塞进简介，撑大数据
+      if (typeof doc.intro === 'string' && doc.intro.length > 1000) doc.intro = doc.intro.slice(0, 1000);
       dbPut(doc);
       return { ok: true, book: doc };
     } catch (e) {
@@ -615,6 +639,11 @@ window.services = {
   },
 
   /* ---------- 其它 ---------- */
+  clearTextCache() {
+    textCache.clear();
+    return { ok: true };
+  },
+
   showItemInFolder(p) {
     utools.shellShowItemInFolder(p);
   },

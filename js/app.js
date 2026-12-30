@@ -92,6 +92,8 @@
     if (name === 'reader') {
       setExpendHeight(state.settings.winHeight || 560);
     } else if (name === 'shelf') {
+      releaseReaderState();
+      if (S.clearTextCache) S.clearTextCache();
       setExpendHeight(520);
       renderShelf();
     }
@@ -230,14 +232,21 @@
   }
 
   function importTxtPaths(paths) {
-    if (!paths || !paths.length) return;
+    if (!paths || !paths.length) return [];
     let ok = 0;
+    const books = [];
     paths.forEach(function (p) {
       const r = S.importLocalBook(p);
-      if (r.ok) ok++; else toast('导入失败: ' + (r.error || p));
+      if (r.ok && r.book) {
+        ok++;
+        books.push(r.book);
+      } else {
+        toast('导入失败: ' + (r.error || p));
+      }
     });
     renderShelf();
-    if (ok) toast('成功导入 ' + ok + ' 本书');
+    if (ok) toast('已加载 ' + ok + ' 本书');
+    return books;
   }
 
   /* ============================ 阅读器 ============================ */
@@ -269,6 +278,17 @@
   // 底部控制栏默认隐藏，点击阅读区中部才显示
   function setReaderBottomVisible(show) {
     $('reader-bottom').classList.toggle('hidden', !show);
+  }
+
+  // 离开阅读器时释放目录/正文 DOM 与状态，避免大书长期占用内存
+  function releaseReaderState() {
+    if (!state.currentBook) return;
+    state.currentBook = null;
+    state.currentToc = [];
+    state.currentIndex = 0;
+    state.tocActiveIndex = -1;
+    $('reader-content').innerHTML = '';
+    $('toc-body').innerHTML = '';
   }
 
   // 首次进入书籍时显示一次遮罩引导，之后不再出现
@@ -440,7 +460,7 @@
 
   // 防抖保存：滚动 / 翻章频繁时合并为一次写入，避免同步数据库写入堆积
   function scheduleSave(delay) {
-    if (saveTimer) clearTimeout(saveTimer);
+    if (saveTimer) return; // 已有待执行保存，合并即可，避免滚动时反复创建定时器
     saveTimer = setTimeout(function () {
       saveTimer = null;
       saveProgressNow();
@@ -778,9 +798,9 @@
         .filter(function (f) { return f.isFile && /\.txt$/i.test(f.name); })
         .map(function (f) { return f.path; });
       if (paths.length) {
-        importTxtPaths(paths);
-        const first = S.listBooks()[0];
-        if (first) openReader(first, 0, 0);
+        const books = importTxtPaths(paths);
+        const first = books[0];
+        if (first) openReader(S.getBook(first._id), 0, 0);
       }
     } else {
       showView('shelf');
@@ -876,7 +896,10 @@
     });
 
     // 退出前保存进度
-    window.addEventListener('utools-out', function () { flushProgress(); });
+    window.addEventListener('utools-out', function () {
+      flushProgress();
+      if (S.clearTextCache) S.clearTextCache();
+    });
     window.addEventListener('beforeunload', function () { flushProgress(); });
   }
 
