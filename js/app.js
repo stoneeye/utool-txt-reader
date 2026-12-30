@@ -258,6 +258,11 @@
     renderToc();
   }
 
+  // 让阅读区获得焦点，保证方向键 / PageDown 等键盘滚动持续可用
+  function focusReader() {
+    try { $('reader-scroll').focus({ preventScroll: true }); } catch (e) {}
+  }
+
   function renderChapterText(title, text) {
     const paras = String(text || '').split(/\n+/)
       .map(function (p) { return p.replace(/^[\s　]+/, '').trim(); })
@@ -266,6 +271,7 @@
     if (title) html += '<div class="chapter-title">' + esc(title) + '</div>';
     html += paras.map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('');
     $('reader-content').innerHTML = html || '<p style="color:#999;text-indent:0">（本章内容为空）</p>';
+    focusReader();
   }
 
   function applyScroll(ratio) {
@@ -704,10 +710,10 @@
     $('drawer-toc-mask').classList.remove('hidden');
     requestAnimationFrame(scrollTocToActive);
   }
-  function closeToc() { $('drawer-toc').classList.add('hidden'); $('drawer-toc-mask').classList.add('hidden'); }
+  function closeToc() { $('drawer-toc').classList.add('hidden'); $('drawer-toc-mask').classList.add('hidden'); focusReader(); }
 
   function openSettings() { buildSettingsPanel(); $('drawer-settings').classList.remove('hidden'); $('drawer-settings-mask').classList.remove('hidden'); }
-  function closeSettings() { $('drawer-settings').classList.add('hidden'); $('drawer-settings-mask').classList.add('hidden'); }
+  function closeSettings() { $('drawer-settings').classList.add('hidden'); $('drawer-settings-mask').classList.add('hidden'); focusReader(); }
 
   function openSourceDrawer() {
     $('src-json-input').value = '';
