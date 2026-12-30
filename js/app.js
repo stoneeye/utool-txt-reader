@@ -351,6 +351,19 @@
     });
   }
 
+  // 打开目录时滚动到当前章节（居中），而不是从头展示
+  function scrollTocToActive() {
+    const body = $('toc-body');
+    const active = body.querySelector('.toc-item.active');
+    if (!active) return;
+    const bodyRect = body.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    const absTop = body.scrollTop + (activeRect.top - bodyRect.top);
+    const target = absTop - (body.clientHeight - activeRect.height) / 2;
+    const max = body.scrollHeight - body.clientHeight;
+    body.scrollTop = Math.min(Math.max(0, target), Math.max(0, max));
+  }
+
   function renderToc() {
     const body = $('toc-body');
     body.innerHTML = '';
@@ -685,7 +698,12 @@
 
   /* ============================ 抽屉 ============================ */
 
-  function openToc() { $('drawer-toc').classList.remove('hidden'); $('drawer-toc-mask').classList.remove('hidden'); }
+  function openToc() {
+    highlightToc();
+    $('drawer-toc').classList.remove('hidden');
+    $('drawer-toc-mask').classList.remove('hidden');
+    requestAnimationFrame(scrollTocToActive);
+  }
   function closeToc() { $('drawer-toc').classList.add('hidden'); $('drawer-toc-mask').classList.add('hidden'); }
 
   function openSettings() { buildSettingsPanel(); $('drawer-settings').classList.remove('hidden'); $('drawer-settings-mask').classList.remove('hidden'); }
