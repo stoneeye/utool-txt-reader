@@ -35,6 +35,44 @@ function dbPut(doc) {
   return utools.db.put(doc);
 }
 
+/* ============================= 阅读进度（本地文件） =============================
+ * 阅读进度变化非常频繁，不适合放进同步数据库（会带来大量同步写入与版本膨胀）。
+ * 这里改为写入插件本地数据目录的 progress.json，仅在书架/打开时合并进书籍信息。
+ */
+let progressMap = null;
+
+function progressFilePath() {
+  return path.join(dataDir(), 'progress.json');
+}
+
+function loadProgressMap() {
+  if (progressMap) return progressMap;
+  try {
+    progressMap = JSON.parse(fs.readFileSync(progressFilePath(), 'utf8')) || {};
+  } catch (e) {
+    progressMap = {};
+  }
+  return progressMap;
+}
+
+function saveProgressMap() {
+  try {
+    ensureDir(dataDir());
+    fs.writeFileSync(progressFilePath(), JSON.stringify(progressMap || {}), 'utf8');
+  } catch (e) { /* 忽略写入失败 */ }
+}
+
+function applyProgress(book) {
+  if (!book) return book;
+  const p = loadProgressMap()[book._id];
+  if (p) {
+    if (typeof p.chapterIndex === 'number') book.lastChapterIndex = p.chapterIndex;
+    if (typeof p.ratio === 'number') book.lastScrollRatio = p.ratio;
+    book.progressUpdatedAt = p.updatedAt || 0;
+  }
+  return book;
+}
+
 /* ============================= 编码识别 ============================= */
 
 function decodeBuffer(buf) {
@@ -475,21 +513,29 @@ window.services = {
   listBooks() {
     return utools.db.allDocs('book/')
       .filter((b) => !b._deleted)
-      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+      .map(applyProgress)
+      .sort((a, b) => (b.progressUpdatedAt || b.updatedAt || 0) - (a.progressUpdatedAt || a.updatedAt || 0));
   },
 
   getBook(bookId) {
-    return utools.db.get(bookId);
+    return applyProgress(utools.db.get(bookId));
   },
 
   updateBookProgress(bookId, chapterIndex, ratio) {
     try {
-      const b = utools.db.get(bookId);
-      if (!b) return { ok: false };
-      if (typeof chapterIndex === 'number') b.lastChapterIndex = chapterIndex;
-      if (typeof ratio === 'number') b.lastScrollRatio = ratio;
-      b.updatedAt = Date.now();
-      dbPut(b);
+      const map = loadProgressMap();
+      const old = map[bookId] || {};
+      if (old.chapterIndex === chapterIndex &&
+          typeof ratio === 'number' &&
+          Math.abs((old.ratio || 0) - ratio) < 0.001) {
+        return { ok: true, skipped: true };
+      }
+      map[bookId] = {
+        chapterIndex: typeof chapterIndex === 'number' ? chapterIndex : old.chapterIndex,
+        ratio: typeof ratio === 'number' ? ratio : old.ratio,
+        updatedAt: Date.now()
+      };
+      saveProgressMap();
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e.message };
@@ -501,6 +547,11 @@ window.services = {
       utools.db.remove(bookId);
       fs.rmSync(bookDir(bookId), { recursive: true, force: true });
       textCache.delete(bookId);
+      const map = loadProgressMap();
+      if (map[bookId]) {
+        delete map[bookId];
+        saveProgressMap();
+      }
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e.message };

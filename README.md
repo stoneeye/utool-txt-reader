@@ -183,7 +183,8 @@ utool-txt-reader/
 
 ## 六、数据存储
 
-- **书架 / 书源 / 设置 / 阅读进度**：`utools.db`（跟随 uTools 账号同步）。
+- **书架 / 书源 / 设置**：`utools.db`（跟随 uTools 账号同步）。
+- **阅读进度**：插件本地数据目录下的 `progress.json`（本机保存，写入频繁，不放入同步数据库）。
 - **本地书正文与章节索引、在线书目录与章节缓存**：`utools.getPluginLocalDataPath()` 下的 `books/` 目录（不参与同步，卸载后不会自动删除）。
 
 ---

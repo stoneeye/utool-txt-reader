@@ -38,6 +38,7 @@
     currentBook: null,
     currentToc: [],
     currentIndex: 0,
+    tocActiveIndex: -1,
     searchResults: []
   };
 
@@ -376,9 +377,11 @@
   }
 
   function highlightToc() {
-    $('toc-body').querySelectorAll('.toc-item').forEach(function (el, i) {
-      el.classList.toggle('active', i === state.currentIndex);
-    });
+    const items = $('toc-body').querySelectorAll('.toc-item');
+    const prev = state.tocActiveIndex;
+    if (typeof prev === 'number' && prev >= 0 && items[prev]) items[prev].classList.remove('active');
+    if (items[state.currentIndex]) items[state.currentIndex].classList.add('active');
+    state.tocActiveIndex = state.currentIndex;
   }
 
   // 打开目录时滚动到当前章节（居中），而不是从头展示
@@ -404,11 +407,12 @@
       btn.addEventListener('click', function () {
         closeToc();
         renderChapter(i, 0);
-        saveProgressNow();
+        scheduleSave(600);
       });
       body.appendChild(btn);
     });
     if (!state.currentToc.length) body.innerHTML = '<div class="empty"><p>暂无目录</p></div>';
+    state.tocActiveIndex = state.currentIndex;
   }
 
   function gotoChapter(index) {
@@ -418,30 +422,49 @@
       return;
     }
     renderChapter(index, 0);
-    saveProgressNow();
+    scheduleSave(600);
   }
 
   /* ============================ 进度保存 ============================ */
 
   let saveTimer = null;
-  function scheduleSave() {
-    if (saveTimer) return;
+
+  function computeProgress() {
+    const sc = $('reader-scroll');
+    const max = sc.scrollHeight - sc.clientHeight;
+    return {
+      chapterIndex: state.currentIndex,
+      ratio: max > 0 ? sc.scrollTop / max : 0
+    };
+  }
+
+  // 防抖保存：滚动 / 翻章频繁时合并为一次写入，避免同步数据库写入堆积
+  function scheduleSave(delay) {
+    if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
       saveTimer = null;
       saveProgressNow();
-    }, 800);
+    }, typeof delay === 'number' ? delay : 1200);
   }
 
   function saveProgressNow() {
     if (!state.currentBook) return;
-    const sc = $('reader-scroll');
-    const max = sc.scrollHeight - sc.clientHeight;
-    const ratio = max > 0 ? sc.scrollTop / max : 0;
-    S.updateBookProgress(state.currentBook._id, state.currentIndex, ratio);
-    if (state.currentBook) {
-      state.currentBook.lastChapterIndex = state.currentIndex;
-      state.currentBook.lastScrollRatio = ratio;
+    const p = computeProgress();
+    const book = state.currentBook;
+    const changed = book.lastChapterIndex !== p.chapterIndex ||
+      Math.abs((book.lastScrollRatio || 0) - p.ratio) > 0.001;
+    book.lastChapterIndex = p.chapterIndex;
+    book.lastScrollRatio = p.ratio;
+    // 进度没变就不写数据库，减少同步写与版本膨胀
+    if (changed) S.updateBookProgress(book._id, p.chapterIndex, p.ratio);
+  }
+
+  function flushProgress() {
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
     }
+    saveProgressNow();
   }
 
   /* ============================ 书源管理 ============================ */
@@ -781,7 +804,7 @@
     $('shelf-search').addEventListener('input', renderShelf);
 
     // 阅读器
-    $('btn-back-shelf').addEventListener('click', function () { saveProgressNow(); showView('shelf'); });
+    $('btn-back-shelf').addEventListener('click', function () { flushProgress(); showView('shelf'); });
     $('btn-toc').addEventListener('click', openToc);
     $('btn-toc-close').addEventListener('click', closeToc);
     $('drawer-toc-mask').addEventListener('click', closeToc);
@@ -799,7 +822,7 @@
       const max = sc.scrollHeight - sc.clientHeight;
       const ratio = max > 0 ? sc.scrollTop / max : 0;
       $('reader-slider').value = Math.round(ratio * 100);
-      scheduleSave();
+      scheduleSave(1200);
     });
     $('reader-slider').addEventListener('input', function () {
       const max = sc.scrollHeight - sc.clientHeight;
@@ -814,7 +837,13 @@
 
     // 键盘
     document.addEventListener('keydown', function (e) {
-      if (!$('reader-guide').classList.contains('hidden')) return;
+      // 引导遮罩若可见，按任意键先关闭它，避免引导卡住导致按键/点击全部失效
+      if (!$('reader-guide').classList.contains('hidden')) {
+        dismissReaderGuide();
+        return;
+      }
+      // 长按方向键时不连续翻章，避免瞬间触发大量章节加载
+      if (e.repeat) return;
       if (state.currentBook && !$('view-reader').classList.contains('hidden')) {
         if (e.key === 'ArrowLeft') gotoChapter(state.currentIndex - 1);
         else if (e.key === 'ArrowRight') gotoChapter(state.currentIndex + 1);
@@ -847,14 +876,16 @@
     });
 
     // 退出前保存进度
-    window.addEventListener('utools-out', function () { saveProgressNow(); });
-    window.addEventListener('beforeunload', function () { saveProgressNow(); });
+    window.addEventListener('utools-out', function () { flushProgress(); });
+    window.addEventListener('beforeunload', function () { flushProgress(); });
   }
 
   /* ============================ 初始化 ============================ */
 
   function init() {
     loadSettings();
+    // 启动即加载书源，避免重启后在线书因内存中书源为空而无法加载
+    state.sources = S.listSources();
     applySettings();
     bindEvents();
     renderShelf();
