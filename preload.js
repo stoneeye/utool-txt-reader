@@ -156,10 +156,25 @@ function extractIntro(lines, firstChapterLine) {
   return intro.length > 600 ? intro.slice(0, 600) + '…' : intro;
 }
 
+/** 字符偏移 → 字节偏移（按给定字符位置顺序累计 UTF-8 字节数） */
+function computeByteBoundaries(text, charOffsets) {
+  const out = new Array(charOffsets.length);
+  let prevChar = 0;
+  let byte = 0;
+  for (let i = 0; i < charOffsets.length; i++) {
+    const target = Math.max(charOffsets[i], prevChar);
+    byte += Buffer.byteLength(text.slice(prevChar, target), 'utf8');
+    out[i] = byte;
+    prevChar = target;
+  }
+  return out;
+}
+
 /**
  * 解析章节，返回规范化文本与章节偏移
- * 章节 = { title, start, end }，start/end 为规范化文本中的字符偏移，
+ * 章节 = { title, start, end }，start/end 为规范化文本（UTF-8）中的字节偏移，
  * start 指向标题行之后的内容起点，end 指向下一章标题行起点。
+ * 使用字节偏移后，后续可直接从 content.txt 按需读取单章，无需载入整本书。
  */
 function parseChapters(text) {
   const normalized = text.replace(/\r\n?/g, '\n');
@@ -195,38 +210,86 @@ function parseChapters(text) {
     chapters.push({ title: '全文', start: 0, end: off });
   }
 
+  // 字符偏移 → 字节偏移
+  const charBoundaries = [];
+  chapters.forEach(function (c) { charBoundaries.push(c.start, c.end); });
+  const byteBoundaries = computeByteBoundaries(normalized, charBoundaries);
+  chapters.forEach(function (c, i) {
+    c.start = byteBoundaries[i * 2];
+    c.end = byteBoundaries[i * 2 + 1];
+  });
+
   const firstChapterLine = heads.length ? heads[0] : lines.length;
   const intro = extractIntro(lines, firstChapterLine);
 
   return { normalized, title: meta.title, author: meta.author, intro, chapters, totalLen: off };
 }
 
-/* ============================= 文本缓存 ============================= */
+/* ============================= 章节窗口缓存 =============================
+ * 不缓存整本书全文；只缓存当前章及其前后若干章，其余章节按需从文件读取。
+ */
+const CHAPTER_WINDOW = 3;       // 当前章前后各预读 3 章
+const CHAPTER_CACHE_LIMIT = 9;  // 最多缓存 9 章
+const chapterCache = new Map(); // `${bookId}#${index}` -> 章节正文
 
-const textCache = new Map(); // bookId -> { text, chapters }
-
-function loadIndex(bookId) {
-  const raw = fs.readFileSync(path.join(bookDir(bookId), 'index.json'), 'utf8');
-  return JSON.parse(raw).chapters;
+function chapterKey(bookId, index) {
+  return bookId + '#' + index;
 }
 
-function cacheText(bookId) {
-  if (textCache.has(bookId)) {
-    const v = textCache.get(bookId);
-    textCache.delete(bookId);
-    textCache.set(bookId, v);
+function loadIndex(bookId) {
+  const idxFile = path.join(bookDir(bookId), 'index.json');
+  const data = JSON.parse(fs.readFileSync(idxFile, 'utf8'));
+  if (data.byteBased) return data.chapters;
+  // 旧版本索引为字符偏移：一次性迁移为字节偏移
+  const normalized = fs.readFileSync(path.join(bookDir(bookId), 'content.txt'), 'utf8');
+  const charBoundaries = [];
+  data.chapters.forEach(function (c) { charBoundaries.push(c.start, c.end); });
+  const byteBoundaries = computeByteBoundaries(normalized, charBoundaries);
+  data.chapters.forEach(function (c, i) {
+    c.start = byteBoundaries[i * 2];
+    c.end = byteBoundaries[i * 2 + 1];
+  });
+  try {
+    fs.writeFileSync(idxFile, JSON.stringify({ byteBased: true, chapters: data.chapters }), 'utf8');
+  } catch (e) { /* 忽略写入失败 */ }
+  return data.chapters;
+}
+
+// 读取指定章节正文；并按窗口预读其前后若干章（同一文件句柄一次读完）
+function getChapterText(bookId, index, chapters) {
+  const key = chapterKey(bookId, index);
+  if (chapterCache.has(key)) {
+    const v = chapterCache.get(key);
+    chapterCache.delete(key);
+    chapterCache.set(key, v);
     return v;
   }
-  const dir = bookDir(bookId);
-  const text = fs.readFileSync(path.join(dir, 'content.txt'), 'utf8');
-  const chapters = JSON.parse(fs.readFileSync(path.join(dir, 'index.json'), 'utf8')).chapters;
-  const v = { text, chapters };
-  textCache.set(bookId, v);
-  if (textCache.size > 1) {
-    const k = textCache.keys().next().value;
-    if (k !== bookId) textCache.delete(k);
+  const file = path.join(bookDir(bookId), 'content.txt');
+  const from = Math.max(0, index - CHAPTER_WINDOW);
+  const to = Math.min(chapters.length - 1, index + CHAPTER_WINDOW);
+  let fd = null;
+  try {
+    fd = fs.openSync(file, 'r');
+    for (let i = from; i <= to; i++) {
+      const k = chapterKey(bookId, i);
+      if (chapterCache.has(k)) continue;
+      const ch = chapters[i];
+      const len = Math.max(0, ch.end - ch.start);
+      let text = '';
+      if (len > 0) {
+        const buf = Buffer.allocUnsafe(len);
+        fs.readSync(fd, buf, 0, len, ch.start);
+        text = buf.toString('utf8');
+      }
+      chapterCache.set(k, text);
+    }
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
   }
-  return v;
+  while (chapterCache.size > CHAPTER_CACHE_LIMIT) {
+    chapterCache.delete(chapterCache.keys().next().value);
+  }
+  return chapterCache.get(key) || '';
 }
 
 /* ============================= 网络抓取 ============================= */
@@ -326,8 +389,8 @@ utools.onPluginOut((isKill) => {
   try {
     window.dispatchEvent(new CustomEvent('utools-out', { detail: isKill }));
   } catch (e) { /* ignore */ }
-  // 插件隐藏/退出时释放整本书文本缓存，避免后台长期占用内存
-  textCache.clear();
+  // 插件隐藏/退出时释放章节缓存，避免后台长期占用内存
+  chapterCache.clear();
 });
 
 window.services = {
@@ -377,7 +440,7 @@ window.services = {
       const dir = bookDir(id);
       ensureDir(dir);
       fs.writeFileSync(path.join(dir, 'content.txt'), parsed.normalized, 'utf8');
-      fs.writeFileSync(path.join(dir, 'index.json'), JSON.stringify({ chapters: parsed.chapters }), 'utf8');
+      fs.writeFileSync(path.join(dir, 'index.json'), JSON.stringify({ byteBased: true, chapters: parsed.chapters }), 'utf8');
 
       const title = parsed.title || path.basename(filePath, '.txt');
       const doc = {
@@ -396,7 +459,6 @@ window.services = {
         updatedAt: Date.now()
       };
       dbPut(doc);
-      textCache.delete(id);
       return { ok: true, book: doc };
     } catch (e) {
       return { ok: false, error: e.message };
@@ -413,10 +475,10 @@ window.services = {
 
   getLocalChapter(bookId, index) {
     try {
-      const { text, chapters } = cacheText(bookId);
+      const chapters = loadIndex(bookId);
       const ch = chapters[index];
       if (!ch) return { ok: false, error: '章节不存在' };
-      const body = text.slice(ch.start, ch.end).trim();
+      const body = getChapterText(bookId, index, chapters).trim();
       return {
         ok: true,
         title: ch.title,
@@ -570,7 +632,9 @@ window.services = {
     try {
       utools.db.remove(bookId);
       fs.rmSync(bookDir(bookId), { recursive: true, force: true });
-      textCache.delete(bookId);
+      for (const key of Array.from(chapterCache.keys())) {
+        if (key.indexOf(bookId + '#') === 0) chapterCache.delete(key);
+      }
       const map = loadProgressMap();
       if (map[bookId]) {
         delete map[bookId];
@@ -640,7 +704,7 @@ window.services = {
 
   /* ---------- 其它 ---------- */
   clearTextCache() {
-    textCache.clear();
+    chapterCache.clear();
     return { ok: true };
   },
 
